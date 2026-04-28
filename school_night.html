@@ -1,0 +1,1266 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>School Night - Horror Game</title>
+    <!--
+    ================================================================
+    SCHOOL NIGHT - One-File Browser 3D Horror Game
+    ================================================================
+    
+    SETUP INSTRUCTIONS:
+    1. Place a monster.glb file in the same directory as this HTML file
+       OR the game will use a procedural placeholder monster
+    2. Optional: Create a /sounds/ folder with audio files
+    3. Open this HTML file in a modern browser (Chrome/Firefox/Edge)
+    4. Click to start, then:
+       - WASD: Move
+       - Mouse: Look around
+       - Right Click: Toggle Flashlight
+       - F: Take Photo
+       - TAB: Security Cameras
+       - E: Interact (Auditorium Door)
+    
+    CONTROLS SUMMARY:
+    - W/A/S/D: Movement
+    - Mouse: Look (after clicking to start)
+    - Right Click: Flashlight on/off
+    - F: Take photo of monster
+    - TAB: Switch security cameras
+    - E: Close auditorium door when prompted
+    
+    OBJECTIVES:
+    - Survive 6 in-game hours (6 real minutes)
+    - Take 3 photos of the monster
+    - Keep the auditorium door closed (press E when you hear creaking)
+    
+    ================================================================
+    -->
+    <style>
+        /* ============================================
+           CSS STYLES
+           ============================================ */
+        * {
+            margin: 0;
+            padding: 0;
+            box-sizing: border-box;
+        }
+
+        body {
+            overflow: hidden;
+            background: #000;
+            font-family: 'Courier New', monospace;
+            user-select: none;
+        }
+
+        #game-container {
+            position: relative;
+            width: 100vw;
+            height: 100vh;
+        }
+
+        #canvas-container {
+            width: 100%;
+            height: 100%;
+        }
+
+        /* UI Overlay */
+        #ui-overlay {
+            position: absolute;
+            top: 0;
+            left: 0;
+            width: 100%;
+            height: 100%;
+            pointer-events: none;
+            z-index: 100;
+        }
+
+        /* HUD Elements */
+        .hud-element {
+            position: absolute;
+            color: #fff;
+            text-shadow: 0 0 5px rgba(255,255,255,0.5);
+            font-size: 18px;
+            padding: 10px;
+        }
+
+        #time-display {
+            top: 20px;
+            left: 20px;
+            font-size: 24px;
+            color: #ff6666;
+        }
+
+        #battery-display {
+            bottom: 20px;
+            right: 20px;
+            font-size: 20px;
+        }
+
+        #battery-bar {
+            width: 150px;
+            height: 20px;
+            border: 2px solid #fff;
+            margin-top: 5px;
+            position: relative;
+        }
+
+        #battery-fill {
+            height: 100%;
+            background: linear-gradient(90deg, #ff0000, #ffff00, #00ff00);
+            width: 100%;
+            transition: width 0.3s;
+        }
+
+        #photo-count {
+            top: 20px;
+            right: 20px;
+            font-size: 24px;
+            color: #66ff66;
+        }
+
+        #interaction-prompt {
+            bottom: 100px;
+            left: 50%;
+            transform: translateX(-50%);
+            font-size: 20px;
+            color: #ffff66;
+            display: none;
+        }
+
+        #message-area {
+            top: 50%;
+            left: 50%;
+            transform: translate(-50%, -50%);
+            font-size: 32px;
+            color: #ff0000;
+            text-align: center;
+            display: none;
+        }
+
+        /* Start Screen */
+        #start-screen {
+            position: absolute;
+            top: 0;
+            left: 0;
+            width: 100%;
+            height: 100%;
+            background: rgba(0,0,0,0.9);
+            display: flex;
+            flex-direction: column;
+            justify-content: center;
+            align-items: center;
+            z-index: 200;
+            pointer-events: auto;
+        }
+
+        #start-screen h1 {
+            color: #ff0000;
+            font-size: 48px;
+            margin-bottom: 20px;
+            text-shadow: 0 0 20px rgba(255,0,0,0.8);
+        }
+
+        #start-screen p {
+            color: #ccc;
+            font-size: 16px;
+            margin: 10px 0;
+            max-width: 600px;
+            text-align: center;
+        }
+
+        #start-button {
+            margin-top: 30px;
+            padding: 15px 40px;
+            font-size: 20px;
+            background: #333;
+            color: #fff;
+            border: 2px solid #ff0000;
+            cursor: pointer;
+            font-family: 'Courier New', monospace;
+        }
+
+        #start-button:hover {
+            background: #ff0000;
+        }
+
+        /* Camera Overlay */
+        #camera-overlay {
+            position: absolute;
+            top: 0;
+            left: 0;
+            width: 100%;
+            height: 100%;
+            background: rgba(0,20,0,0.95);
+            display: none;
+            z-index: 150;
+            pointer-events: auto;
+        }
+
+        #camera-feed {
+            width: 100%;
+            height: 100%;
+            position: relative;
+        }
+
+        .camera-label {
+            position: absolute;
+            top: 20px;
+            left: 20px;
+            color: #00ff00;
+            font-size: 20px;
+            text-shadow: 0 0 10px #00ff00;
+        }
+
+        .camera-indicator {
+            position: absolute;
+            top: 20px;
+            right: 20px;
+            color: #ff0000;
+            font-size: 16px;
+            animation: blink 1s infinite;
+        }
+
+        @keyframes blink {
+            0%, 50% { opacity: 1; }
+            51%, 100% { opacity: 0; }
+        }
+
+        /* Static Effect */
+        #static-overlay {
+            position: absolute;
+            top: 0;
+            left: 0;
+            width: 100%;
+            height: 100%;
+            background-image: url('data:image/svg+xml,<svg xmlns="http://www.w3.org/2000/svg"><filter id="noise"><feTurbulence type="fractalNoise" baseFrequency="0.9" numOctaves="4" stitchTiles="stitch"/></filter><rect width="100%" height="100%" filter="url(%23noise)" opacity="0.4"/></svg>');
+            opacity: 0.3;
+            pointer-events: none;
+        }
+
+        /* Photo Flash */
+        #photo-flash {
+            position: absolute;
+            top: 0;
+            left: 0;
+            width: 100%;
+            height: 100%;
+            background: #fff;
+            opacity: 0;
+            pointer-events: none;
+            z-index: 180;
+        }
+
+        /* Jumpscare */
+        #jumpscare {
+            position: absolute;
+            top: 0;
+            left: 0;
+            width: 100%;
+            height: 100%;
+            background: #000;
+            display: none;
+            z-index: 300;
+            justify-content: center;
+            align-items: center;
+        }
+
+        #jumpscare img {
+            max-width: 100%;
+            max-height: 100%;
+        }
+
+        /* Crosshair */
+        #crosshair {
+            position: absolute;
+            top: 50%;
+            left: 50%;
+            transform: translate(-50%, -50%);
+            width: 20px;
+            height: 20px;
+            pointer-events: none;
+        }
+
+        #crosshair::before, #crosshair::after {
+            content: '';
+            position: absolute;
+            background: rgba(255,255,255,0.5);
+        }
+
+        #crosshair::before {
+            width: 2px;
+            height: 100%;
+            left: 50%;
+            transform: translateX(-50%);
+        }
+
+        #crosshair::after {
+            width: 100%;
+            height: 2px;
+            top: 50%;
+            transform: translateY(-50%);
+        }
+
+        /* Vignette */
+        #vignette {
+            position: absolute;
+            top: 0;
+            left: 0;
+            width: 100%;
+            height: 100%;
+            background: radial-gradient(ellipse at center, transparent 0%, rgba(0,0,0,0.6) 100%);
+            pointer-events: none;
+        }
+
+        /* Scanlines */
+        #scanlines {
+            position: absolute;
+            top: 0;
+            left: 0;
+            width: 100%;
+            height: 100%;
+            background: repeating-linear-gradient(
+                0deg,
+                rgba(0,0,0,0.1),
+                rgba(0,0,0,0.1) 1px,
+                transparent 1px,
+                transparent 2px
+            );
+            pointer-events: none;
+        }
+    </style>
+</head>
+<body>
+    <div id="game-container">
+        <div id="canvas-container"></div>
+        
+        <!-- UI Overlay -->
+        <div id="ui-overlay">
+            <div id="time-display" class="hud-element">12:00 AM</div>
+            <div id="photo-count" class="hud-element">Photos: 0/3</div>
+            <div id="battery-display" class="hud-element">
+                Flashlight
+                <div id="battery-bar">
+                    <div id="battery-fill"></div>
+                </div>
+            </div>
+            <div id="interaction-prompt" class="hud-element">Press E to close door</div>
+            <div id="message-area" class="hud-element"></div>
+            <div id="crosshair"></div>
+            <div id="vignette"></div>
+            <div id="scanlines"></div>
+            <div id="photo-flash"></div>
+        </div>
+
+        <!-- Start Screen -->
+        <div id="start-screen">
+            <h1>SCHOOL NIGHT</h1>
+            <p>You are the night security guard.</p>
+            <p>Survive until 6:00 AM.</p>
+            <p>Take 3 photos of the creature.</p>
+            <p>Keep the auditorium door closed.</p>
+            <br>
+            <p>WASD - Move | Mouse - Look</p>
+            <p>Right Click - Flashlight | F - Photo</p>
+            <p>TAB - Security Cameras | E - Interact</p>
+            <button id="start-button">START SHIFT</button>
+        </div>
+
+        <!-- Camera Overlay -->
+        <div id="camera-overlay">
+            <div id="camera-feed">
+                <div class="camera-label">CAM <span id="cam-number">1</span></div>
+                <div class="camera-indicator">● REC</div>
+                <div id="static-overlay"></div>
+            </div>
+        </div>
+
+        <!-- Jumpscare Screen -->
+        <div id="jumpscare">
+            <canvas id="jumpscare-canvas"></canvas>
+        </div>
+    </div>
+
+    <!-- Three.js from CDN -->
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/loaders/GLTFLoader.js"></script>
+
+    <script>
+        /* ============================================
+           GAME ENGINE & SYSTEMS
+           ============================================ */
+
+        // ==================== GAME STATE ====================
+        const GameState = {
+            MENU: 0,
+            PLAYING: 1,
+            CAMERA_MODE: 2,
+            GAME_OVER: 3,
+            VICTORY: 4
+        };
+
+        let currentState = GameState.MENU;
+
+        // Game variables
+        let gameTime = 0;
+        const GAME_DURATION = 360;
+        let battery = 100;
+        let flashlightOn = false;
+        let photosTaken = 0;
+        let auditoriumThreat = 0;
+        let auditoriumDoorOpen = false;
+
+        // ==================== THREE.JS SETUP ====================
+        let scene, camera, renderer;
+        let playerVelocity = new THREE.Vector3();
+        let playerDirection = new THREE.Vector3();
+        let moveForward = false;
+        let moveBackward = false;
+        let moveLeft = false;
+        let moveRight = false;
+
+        const PLAYER_HEIGHT = 1.7;
+        const PLAYER_SPEED = 5.0;
+        const walls = [];
+
+        // ==================== AUDIO SYSTEM ====================
+        const AudioSys = {
+            ctx: null,
+            ambientOsc: null,
+            humGain: null,
+
+            init() {
+                this.ctx = new (window.AudioContext || window.webkitAudioContext)();
+            },
+
+            playTone(freq, duration, type = 'sine', volume = 0.1) {
+                if (!this.ctx) return;
+                const osc = this.ctx.createOscillator();
+                const gain = this.ctx.createGain();
+                osc.type = type;
+                osc.frequency.setValueAtTime(freq, this.ctx.currentTime);
+                gain.gain.setValueAtTime(volume, this.ctx.currentTime);
+                gain.gain.exponentialRampToValueAtTime(0.01, this.ctx.currentTime + duration);
+                osc.connect(gain);
+                gain.connect(this.ctx.destination);
+                osc.start();
+                osc.stop(this.ctx.currentTime + duration);
+            },
+
+            playFootstep() {
+                this.playTone(100 + Math.random() * 50, 0.1, 'square', 0.05);
+            },
+
+            playDoorCreak() {
+                this.playTone(80, 2, 'sawtooth', 0.15);
+            },
+
+            playPhotoFlash() {
+                this.playTone(800, 0.1, 'sine', 0.1);
+                setTimeout(() => this.playTone(1200, 0.1, 'sine', 0.1), 50);
+            },
+
+            playJumpscare() {
+                if (!this.ctx) return;
+                const osc = this.ctx.createOscillator();
+                const gain = this.ctx.createGain();
+                osc.type = 'sawtooth';
+                osc.frequency.setValueAtTime(200, this.ctx.currentTime);
+                osc.frequency.exponentialRampToValueAtTime(800, this.ctx.currentTime + 0.5);
+                gain.gain.setValueAtTime(0.5, this.ctx.currentTime);
+                gain.gain.exponentialRampToValueAtTime(0.01, this.ctx.currentTime + 2);
+                osc.connect(gain);
+                gain.connect(this.ctx.destination);
+                osc.start();
+                osc.stop(this.ctx.currentTime + 2);
+            },
+
+            startAmbient() {
+                if (!this.ctx || this.ambientOsc) return;
+                this.ambientOsc = this.ctx.createOscillator();
+                this.humGain = this.ctx.createGain();
+                this.ambientOsc.type = 'sine';
+                this.ambientOsc.frequency.setValueAtTime(50, this.ctx.currentTime);
+                this.humGain.gain.setValueAtTime(0.02, this.ctx.currentTime);
+                this.ambientOsc.connect(this.humGain);
+                this.humGain.connect(this.ctx.destination);
+                this.ambientOsc.start();
+            },
+
+            stopAmbient() {
+                if (this.ambientOsc) {
+                    this.ambientOsc.stop();
+                    this.ambientOsc = null;
+                }
+            }
+        };
+
+        // ==================== MONSTER SYSTEM ====================
+        const Monster = {
+            mesh: null,
+            mixer: null,
+            currentState: 'patrol',
+            patrolTarget: null,
+            chaseSpeed: 3.5,
+            patrolSpeed: 1.5,
+            teleportCooldown: 0,
+
+            async load() {
+                const loader = new THREE.GLTFLoader();
+                try {
+                    const gltf = await loader.loadAsync('monster.glb');
+                    this.mesh = gltf.scene;
+                    this.mesh.scale.set(0.5, 0.5, 0.5);
+                    this.mesh.traverse((node) => {
+                        if (node.isMesh) {
+                            node.castShadow = true;
+                            node.receiveShadow = true;
+                        }
+                    });
+                    this.mesh.position.set(10, 0, 10);
+                    scene.add(this.mesh);
+
+                    if (gltf.animations.length > 0) {
+                        this.mixer = new THREE.AnimationMixer(this.mesh);
+                        const action = this.mixer.clipAction(gltf.animations[0]);
+                        action.play();
+                    }
+                } catch (e) {
+                    console.log('Monster model not found, creating placeholder');
+                    this.createPlaceholder();
+                }
+            },
+
+            createPlaceholder() {
+                const geometry = new THREE.CapsuleGeometry(0.5, 1.5, 4, 8);
+                const material = new THREE.MeshStandardMaterial({ 
+                    color: 0x330000,
+                    roughness: 0.8,
+                    emissive: 0x220000,
+                    emissiveIntensity: 0.3
+                });
+                this.mesh = new THREE.Mesh(geometry, material);
+                this.mesh.castShadow = true;
+                this.mesh.position.set(10, 0.75, 10);
+
+                const eyeGeo = new THREE.SphereGeometry(0.1, 8, 8);
+                const eyeMat = new THREE.MeshBasicMaterial({ color: 0xff0000 });
+                const leftEye = new THREE.Mesh(eyeGeo, eyeMat);
+                const rightEye = new THREE.Mesh(eyeGeo, eyeMat);
+                leftEye.position.set(-0.2, 0.5, 0.4);
+                rightEye.position.set(0.2, 0.5, 0.4);
+                this.mesh.add(leftEye);
+                this.mesh.add(rightEye);
+
+                scene.add(this.mesh);
+            },
+
+            update(delta, playerPos) {
+                if (!this.mesh) return;
+
+                const distToPlayer = this.mesh.position.distanceTo(playerPos);
+                const inFlashlight = this.isInFlashlight(playerPos);
+
+                if (inFlashlight) {
+                    this.currentState = 'frozen';
+                } else if (distToPlayer < 8) {
+                    this.currentState = 'chase';
+                    this.chasePlayer(playerPos, delta);
+                } else if (this.currentState !== 'frozen') {
+                    this.currentState = 'patrol';
+                    this.patrol(delta);
+                }
+
+                this.teleportCooldown -= delta;
+                if (this.teleportCooldown <= 0 && distToPlayer > 15 && Math.random() < 0.001) {
+                    this.teleport();
+                    this.teleportCooldown = 10;
+                }
+
+                if (this.mixer) {
+                    this.mixer.update(delta);
+                }
+
+                if (distToPlayer < 1.5 && !inFlashlight) {
+                    triggerJumpscare();
+                }
+            },
+
+            isInFlashlight(playerPos) {
+                if (!flashlightOn) return false;
+
+                const monsterDir = new THREE.Vector3()
+                    .subVectors(this.mesh.position, playerPos)
+                    .normalize();
+
+                const flashDir = new THREE.Vector3();
+                camera.getWorldDirection(flashDir);
+
+                const angle = monsterDir.angleTo(flashDir);
+                const dist = this.mesh.position.distanceTo(playerPos);
+
+                return angle < 0.5 && dist < 20;
+            },
+
+            chasePlayer(playerPos, delta) {
+                const direction = new THREE.Vector3()
+                    .subVectors(playerPos, this.mesh.position)
+                    .normalize();
+
+                direction.y = 0;
+                this.mesh.position.add(direction.multiplyScalar(this.chaseSpeed * delta));
+                this.mesh.lookAt(playerPos.x, this.mesh.position.y, playerPos.z);
+            },
+
+            patrol(delta) {
+                if (!this.patrolTarget || this.mesh.position.distanceTo(this.patrolTarget) < 1) {
+                    this.patrolTarget = this.getRandomPatrolPoint();
+                }
+
+                if (this.patrolTarget) {
+                    const direction = new THREE.Vector3()
+                        .subVectors(this.patrolTarget, this.mesh.position)
+                        .normalize();
+                    direction.y = 0;
+                    this.mesh.position.add(direction.multiplyScalar(this.patrolSpeed * delta));
+                    this.mesh.lookAt(this.patrolTarget.x, this.mesh.position.y, this.patrolTarget.z);
+                }
+            },
+
+            getRandomPatrolPoint() {
+                const points = [
+                    new THREE.Vector3(-10, 0.75, -10),
+                    new THREE.Vector3(10, 0.75, -10),
+                    new THREE.Vector3(-10, 0.75, 10),
+                    new THREE.Vector3(10, 0.75, 10),
+                    new THREE.Vector3(0, 0.75, -15),
+                    new THREE.Vector3(0, 0.75, 15)
+                ];
+                return points[Math.floor(Math.random() * points.length)];
+            },
+
+            teleport() {
+                const spawnPoints = [
+                    new THREE.Vector3(-15, 0.75, 0),
+                    new THREE.Vector3(15, 0.75, 0),
+                    new THREE.Vector3(0, 0.75, -20),
+                    new THREE.Vector3(0, 0.75, 20)
+                ];
+                const point = spawnPoints[Math.floor(Math.random() * spawnPoints.length)];
+                this.mesh.position.copy(point);
+                AudioSys.playTone(150, 0.3, 'sawtooth', 0.2);
+            },
+
+            isVisible() {
+                if (!this.mesh) return false;
+                return this.mesh.visible !== false;
+            }
+        };
+
+        // ==================== FLASHLIGHT SYSTEM ====================
+        const Flashlight = {
+            spotlight: null,
+
+            init() {
+                this.spotlight = new THREE.SpotLight(0xffffff, 1);
+                this.spotlight.angle = Math.PI / 6;
+                this.spotlight.penumbra = 0.3;
+                this.spotlight.decay = 2;
+                this.spotlight.distance = 30;
+                this.spotlight.castShadow = true;
+                camera.add(this.spotlight);
+                this.spotlight.target.position.set(0, 0, -1);
+                camera.add(this.spotlight.target);
+                this.spotlight.visible = false;
+            },
+
+            toggle() {
+                flashlightOn = !flashlightOn;
+                this.spotlight.visible = flashlightOn;
+                this.spotlight.intensity = flashlightOn ? 1 : 0;
+            },
+
+            update(delta) {
+                if (flashlightOn) {
+                    battery -= delta * 5;
+                    if (battery <= 0) {
+                        battery = 0;
+                        this.toggle();
+                    }
+                } else {
+                    battery += delta * 3;
+                    if (battery >= 100) battery = 100;
+                }
+                this.updateUI();
+            },
+
+            updateUI() {
+                const fill = document.getElementById('battery-fill');
+                fill.style.width = battery + '%';
+                if (battery < 20) {
+                    fill.style.background = '#ff0000';
+                } else if (battery < 50) {
+                    fill.style.background = '#ffff00';
+                } else {
+                    fill.style.background = 'linear-gradient(90deg, #ff0000, #ffff00, #00ff00)';
+                }
+            }
+        };
+
+        // ==================== PHOTO SYSTEM ====================
+        const PhotoSystem = {
+            cooldown: 0,
+
+            take() {
+                if (this.cooldown > 0 || photosTaken >= 3) return;
+
+                if (this.canPhotograph()) {
+                    photosTaken++;
+                    AudioSys.playPhotoFlash();
+                    this.triggerFlash();
+                    this.updateUI();
+
+                    if (photosTaken >= 3) {
+                        showMessage("PHOTOS COMPLETE! SURVIVE!");
+                    }
+                }
+
+                this.cooldown = 2;
+            },
+
+            canPhotograph() {
+                if (!Monster.mesh) return false;
+
+                const monsterPos = Monster.mesh.position.clone();
+                const playerPos = camera.position.clone();
+
+                const dist = monsterPos.distanceTo(playerPos);
+                if (dist > 15) return false;
+
+                const screenPos = monsterPos.clone().project(camera);
+                if (Math.abs(screenPos.x) < 0.3 && Math.abs(screenPos.y) < 0.3) {
+                    return true;
+                }
+
+                return false;
+            },
+
+            triggerFlash() {
+                const flash = document.getElementById('photo-flash');
+                flash.style.opacity = 1;
+                setTimeout(() => {
+                    flash.style.opacity = 0;
+                }, 100);
+            },
+
+            updateUI() {
+                document.getElementById('photo-count').textContent = `Photos: ${photosTaken}/3`;
+            },
+
+            update(delta) {
+                if (this.cooldown > 0) {
+                    this.cooldown -= delta;
+                }
+            }
+        };
+
+        // ==================== CAMERA SYSTEM ====================
+        const CameraSystem = {
+            cameras: [],
+            currentCam: 0,
+            overlay: null,
+
+            init() {
+                this.overlay = document.getElementById('camera-overlay');
+                
+                this.cameras = [
+                    { pos: new THREE.Vector3(0, 10, -25), target: new THREE.Vector3(0, 0, 0), label: "Hallway North" },
+                    { pos: new THREE.Vector3(-20, 10, 0), target: new THREE.Vector3(0, 0, 0), label: "Hallway West" },
+                    { pos: new THREE.Vector3(20, 10, 0), target: new THREE.Vector3(0, 0, 0), label: "Hallway East" },
+                    { pos: new THREE.Vector3(0, 10, 25), target: new THREE.Vector3(0, 0, 0), label: "Auditorium Entrance" },
+                    { pos: new THREE.Vector3(0, 5, 0), target: new THREE.Vector3(0, 0, 1), label: "Security Room" }
+                ];
+            },
+
+            toggle() {
+                if (currentState === GameState.PLAYING) {
+                    currentState = GameState.CAMERA_MODE;
+                    this.overlay.style.display = 'block';
+                    this.currentCam = 0;
+                    this.updateView();
+                    document.exitPointerLock();
+                } else if (currentState === GameState.CAMERA_MODE) {
+                    currentState = GameState.PLAYING;
+                    this.overlay.style.display = 'none';
+                    document.body.requestPointerLock();
+                }
+            },
+
+            switchCamera() {
+                this.currentCam = (this.currentCam + 1) % this.cameras.length;
+                this.updateView();
+            },
+
+            updateView() {
+                const camData = this.cameras[this.currentCam];
+                document.getElementById('cam-number').textContent = this.currentCam + 1;
+                document.querySelector('.camera-label').innerHTML = `CAM ${this.currentCam + 1}<br>${camData.label}`;
+                
+                if (Math.random() < 0.1) {
+                    this.overlay.style.transform = `translate(${Math.random()*4-2}px, ${Math.random()*4-2}px)`;
+                    setTimeout(() => {
+                        this.overlay.style.transform = 'translate(0, 0)';
+                    }, 100);
+                }
+            },
+
+            update(delta) {
+                if (currentState !== GameState.CAMERA_MODE) return;
+
+                if (Monster.isVisible()) {
+                    const camPos = this.cameras[this.currentCam].pos;
+                    const dist = Monster.mesh.position.distanceTo(camPos);
+                    if (dist < 20 && Math.random() < 0.02) {
+                        Monster.visibleInCamera = true;
+                    }
+                }
+            }
+        };
+
+        // ==================== AUDITORIUM DOOR SYSTEM ====================
+        const AuditoriumDoor = {
+            threatLevel: 0,
+            doorMesh: null,
+            warningActive: false,
+
+            init() {
+                const geometry = new THREE.BoxGeometry(6, 4, 0.2);
+                const material = new THREE.MeshStandardMaterial({ 
+                    color: 0x4a3728,
+                    roughness: 0.9
+                });
+                this.doorMesh = new THREE.Mesh(geometry, material);
+                this.doorMesh.position.set(0, 2, 22);
+                this.doorMesh.castShadow = true;
+                scene.add(this.doorMesh);
+
+                const frameGeo = new THREE.BoxGeometry(6.5, 4.5, 0.1);
+                const frameMat = new THREE.MeshStandardMaterial({ color: 0x2a1a08 });
+                const frame = new THREE.Mesh(frameGeo, frameMat);
+                frame.position.set(0, 2.25, 22.1);
+                scene.add(frame);
+            },
+
+            update(delta) {
+                this.threatLevel += delta * 0.5;
+
+                if (Math.random() < 0.001) {
+                    this.threatLevel += 10;
+                }
+
+                if (this.threatLevel > 70 && !this.warningActive) {
+                    this.warningActive = true;
+                    this.showWarning();
+                    AudioSys.playDoorCreak();
+                }
+
+                if (this.threatLevel >= 100) {
+                    this.doorOpen();
+                }
+
+                if (this.warningActive && auditoriumDoorOpen) {
+                    this.threatLevel = 0;
+                    this.warningActive = false;
+                    this.hideWarning();
+                }
+            },
+
+            showWarning() {
+                const prompt = document.getElementById('interaction-prompt');
+                prompt.style.display = 'block';
+            },
+
+            hideWarning() {
+                const prompt = document.getElementById('interaction-prompt');
+                prompt.style.display = 'none';
+            },
+
+            doorOpen() {
+                auditoriumDoorOpen = true;
+                gameOver("THE DOOR OPENED...\nYOU FAILED.");
+            },
+
+            close() {
+                if (this.warningActive) {
+                    auditoriumDoorOpen = false;
+                    AudioSys.playTone(200, 0.3, 'square', 0.1);
+                }
+            }
+        };
+
+        // ==================== ENVIRONMENT GENERATION ====================
+        function createEnvironment() {
+            const floorGeo = new THREE.PlaneGeometry(50, 50);
+            const floorMat = new THREE.MeshStandardMaterial({ 
+                color: 0x333333,
+                roughness: 0.9
+            });
+            const floor = new THREE.Mesh(floorGeo, floorMat);
+            floor.rotation.x = -Math.PI / 2;
+            floor.receiveShadow = true;
+            scene.add(floor);
+
+            const ceilGeo = new THREE.PlaneGeometry(50, 50);
+            const ceilMat = new THREE.MeshStandardMaterial({ 
+                color: 0x222222,
+                roughness: 0.9
+            });
+            const ceiling = new THREE.Mesh(ceilGeo, ceilMat);
+            ceiling.rotation.x = Math.PI / 2;
+            ceiling.position.y = 4;
+            scene.add(ceiling);
+
+            createWall(0, 2, -25, 50, 4, 1);
+            createWall(0, 2, 25, 50, 4, 1);
+            createWall(-25, 2, 0, 1, 4, 50);
+            createWall(25, 2, 0, 1, 4, 50);
+
+            createWall(-10, 2, -10, 1, 4, 15);
+            createWall(10, 2, -10, 1, 4, 15);
+            createWall(-10, 2, 10, 1, 4, 15);
+            createWall(10, 2, 10, 1, 4, 15);
+
+            createWall(-5, 2, 0, 10, 4, 1);
+            createWall(5, 2, 0, 1, 4, 10);
+            createWall(-5, 2, 0, 1, 4, 10);
+
+            for (let i = 0; i < 8; i++) {
+                const lockerGeo = new THREE.BoxGeometry(1, 2, 0.5);
+                const lockerMat = new THREE.MeshStandardMaterial({ 
+                    color: 0x446644,
+                    roughness: 0.7
+                });
+                const locker = new THREE.Mesh(lockerGeo, lockerMat);
+                const angle = (i / 8) * Math.PI * 2;
+                locker.position.set(Math.cos(angle) * 18, 1, Math.sin(angle) * 18);
+                locker.castShadow = true;
+                scene.add(locker);
+            }
+
+            const ambientLight = new THREE.AmbientLight(0x222244, 0.3);
+            scene.add(ambientLight);
+
+            const roomLight = new THREE.PointLight(0xffffaa, 0.5, 15);
+            roomLight.position.set(0, 3.5, 0);
+            roomLight.castShadow = true;
+            scene.add(roomLight);
+
+            const hallwayPositions = [
+                [-15, 3.5, 0], [15, 3.5, 0], [0, 3.5, -15], [0, 3.5, 15]
+            ];
+            hallwayPositions.forEach(pos => {
+                const light = new THREE.PointLight(0xffffaa, 0.3, 10);
+                light.position.set(...pos);
+                scene.add(light);
+            });
+        }
+
+        function createWall(x, y, z, w, h, d) {
+            const geometry = new THREE.BoxGeometry(w, h, d);
+            const material = new THREE.MeshStandardMaterial({ 
+                color: 0x555555,
+                roughness: 0.95
+            });
+            const wall = new THREE.Mesh(geometry, material);
+            wall.position.set(x, y, z);
+            wall.castShadow = true;
+            wall.receiveShadow = true;
+            scene.add(wall);
+
+            walls.push(new THREE.Box3().setFromObject(wall));
+        }
+
+        // ==================== PLAYER CONTROLLER ====================
+        const Player = {
+            velocity: new THREE.Vector3(),
+            direction: new THREE.Vector3(),
+            onGround: false,
+
+            update(delta) {
+                this.velocity.y -= 9.8 * delta;
+
+                this.direction.z = Number(moveForward) - Number(moveBackward);
+                this.direction.x = Number(moveRight) - Number(moveLeft);
+                this.direction.normalize();
+
+                const speed = PLAYER_SPEED;
+                if (moveForward || moveBackward) {
+                    this.velocity.z = -this.direction.z * speed;
+                } else {
+                    this.velocity.z = 0;
+                }
+                if (moveLeft || moveRight) {
+                    this.velocity.x = this.direction.x * speed;
+                } else {
+                    this.velocity.x = 0;
+                }
+
+                const yaw = camera.rotation.y;
+                const dx = this.velocity.x * Math.cos(yaw) - this.velocity.z * Math.sin(yaw);
+                const dz = this.velocity.x * Math.sin(yaw) + this.velocity.z * Math.cos(yaw);
+
+                const newPos = camera.position.clone();
+                newPos.x += dx * delta;
+                newPos.z += dz * delta;
+                newPos.y += this.velocity.y * delta;
+
+                const playerBox = new THREE.Box3();
+                const playerSize = 0.5;
+                playerBox.setFromCenterAndSize(newPos, new THREE.Vector3(playerSize, PLAYER_HEIGHT, playerSize));
+
+                let collided = false;
+                for (const wall of walls) {
+                    if (playerBox.intersectsBox(wall)) {
+                        collided = true;
+                        break;
+                    }
+                }
+
+                if (!collided) {
+                    camera.position.copy(newPos);
+                }
+
+                if (camera.position.y < PLAYER_HEIGHT) {
+                    camera.position.y = PLAYER_HEIGHT;
+                    this.velocity.y = 0;
+                    this.onGround = true;
+                }
+
+                if ((moveForward || moveBackward || moveLeft || moveRight) && this.onGround) {
+                    if (Math.random() < 0.05) {
+                        AudioSys.playFootstep();
+                    }
+                }
+            }
+        };
+
+        // ==================== TIME SYSTEM ====================
+        const TimeSystem = {
+            update(delta) {
+                gameTime += delta;
+                this.updateDisplay();
+
+                if (gameTime >= GAME_DURATION) {
+                    if (photosTaken >= 3) {
+                        victory();
+                    } else {
+                        gameOver("TIME'S UP!\nNOT ENOUGH PHOTOS.");
+                    }
+                }
+            },
+
+            updateDisplay() {
+                const totalMinutes = (gameTime / GAME_DURATION) * 360;
+                const hours = Math.floor(totalMinutes / 60);
+                const minutes = Math.floor(totalMinutes % 60);
+                const hour12 = hours === 0 ? 12 : hours;
+                const ampm = hours < 12 ? 'AM' : 'PM';
+                document.getElementById('time-display').textContent = 
+                    `${hour12}:${minutes.toString().padStart(2, '0')} ${ampm}`;
+            }
+        };
+
+        // ==================== GAME STATE MANAGEMENT ====================
+        function showMessage(text) {
+            const msgArea = document.getElementById('message-area');
+            msgArea.textContent = text;
+            msgArea.style.display = 'block';
+            setTimeout(() => {
+                msgArea.style.display = 'none';
+            }, 3000);
+        }
+
+        function triggerJumpscare() {
+            if (currentState === GameState.GAME_OVER) return;
+            
+            currentState = GameState.GAME_OVER;
+            AudioSys.playJumpscare();
+            
+            const jumpscareEl = document.getElementById('jumpscare');
+            jumpscareEl.style.display = 'flex';
+            
+            const canvas = document.getElementById('jumpscare-canvas');
+            canvas.width = window.innerWidth;
+            canvas.height = window.innerHeight;
+            const ctx = canvas.getContext('2d');
+            
+            ctx.fillStyle = '#000';
+            ctx.fillRect(0, 0, canvas.width, canvas.height);
+            
+            ctx.fillStyle = '#fff';
+            ctx.beginPath();
+            ctx.arc(canvas.width/2 - 100, canvas.height/2 - 50, 80, 0, Math.PI * 2);
+            ctx.arc(canvas.width/2 + 100, canvas.height/2 - 50, 80, 0, Math.PI * 2);
+            ctx.fill();
+            
+            ctx.fillStyle = '#f00';
+            ctx.beginPath();
+            ctx.ellipse(canvas.width/2, canvas.height/2 + 100, 100, 60, 0, 0, Math.PI * 2);
+            ctx.fill();
+            
+            ctx.fillStyle = '#fff';
+            for (let i = 0; i < 8; i++) {
+                const x = canvas.width/2 - 70 + i * 20;
+                ctx.beginPath();
+                ctx.moveTo(x, canvas.height/2 + 70);
+                ctx.lineTo(x + 10, canvas.height/2 + 100);
+                ctx.lineTo(x + 20, canvas.height/2 + 70);
+                ctx.fill();
+            }
+
+            setTimeout(() => {
+                gameOver("CAUGHT!");
+            }, 2000);
+        }
+
+        function gameOver(reason) {
+            currentState = GameState.GAME_OVER;
+            document.exitPointerLock();
+            showMessage(reason + "\n\nRefresh to try again.");
+            AudioSys.stopAmbient();
+        }
+
+        function victory() {
+            currentState = GameState.VICTORY;
+            document.exitPointerLock();
+            showMessage("YOU SURVIVED!\nSHIFT COMPLETE.\n\nRefresh to play again.");
+            AudioSys.playTone(400, 0.2, 'sine', 0.2);
+            setTimeout(() => AudioSys.playTone(600, 0.2, 'sine', 0.2), 200);
+            setTimeout(() => AudioSys.playTone(800, 0.4, 'sine', 0.2), 400);
+        }
+
+        // ==================== INPUT HANDLING ====================
+        function setupInput() {
+            const startButton = document.getElementById('start-button');
+            startButton.addEventListener('click', startGame);
+
+            document.addEventListener('keydown', onKeyDown);
+            document.addEventListener('keyup', onKeyUp);
+            document.addEventListener('mousedown', onMouseDown);
+            document.addEventListener('mousemove', onMouseMove);
+        }
+
+        function startGame() {
+            document.getElementById('start-screen').style.display = 'none';
+            AudioSys.init();
+            AudioSys.startAmbient();
+            currentState = GameState.PLAYING;
+            document.body.requestPointerLock();
+        }
+
+        function onKeyDown(event) {
+            switch (event.code) {
+                case 'KeyW': moveForward = true; break;
+                case 'KeyS': moveBackward = true; break;
+                case 'KeyA': moveLeft = true; break;
+                case 'KeyD': moveRight = true; break;
+                case 'KeyF': 
+                    if (currentState === GameState.PLAYING) PhotoSystem.take();
+                    break;
+                case 'Tab':
+                    event.preventDefault();
+                    CameraSystem.toggle();
+                    break;
+                case 'KeyE':
+                    if (currentState === GameState.PLAYING) AuditoriumDoor.close();
+                    break;
+            }
+        }
+
+        function onKeyUp(event) {
+            switch (event.code) {
+                case 'KeyW': moveForward = false; break;
+                case 'KeyS': moveBackward = false; break;
+                case 'KeyA': moveLeft = false; break;
+                case 'KeyD': moveRight = false; break;
+            }
+        }
+
+        function onMouseDown(event) {
+            if (currentState !== GameState.PLAYING) return;
+            
+            if (event.button === 2) {
+                Flashlight.toggle();
+            }
+        }
+
+        function onMouseMove(event) {
+            if (document.pointerLockElement !== document.body) return;
+            if (currentState !== GameState.PLAYING) return;
+
+            const sensitivity = 0.002;
+            camera.rotation.y -= event.movementX * sensitivity;
+            camera.rotation.x -= event.movementY * sensitivity;
+            camera.rotation.x = Math.max(-Math.PI/2, Math.min(Math.PI/2, camera.rotation.x));
+        }
+
+        // ==================== MAIN GAME LOOP ====================
+        let lastTime = 0;
+
+        function animate(currentTime) {
+            requestAnimationFrame(animate);
+
+            const delta = Math.min((currentTime - lastTime) / 1000, 0.1);
+            lastTime = currentTime;
+
+            if (currentState === GameState.PLAYING) {
+                Player.update(delta);
+                Flashlight.update(delta);
+                PhotoSystem.update(delta);
+                Monster.update(delta, camera.position);
+                AuditoriumDoor.update(delta);
+                TimeSystem.update(delta);
+            } else if (currentState === GameState.CAMERA_MODE) {
+                CameraSystem.update(delta);
+            }
+
+            renderer.render(scene, camera);
+        }
+
+        // ==================== INITIALIZATION ====================
+        function init() {
+            scene = new THREE.Scene();
+            scene.background = new THREE.Color(0x000000);
+            scene.fog = new THREE.Fog(0x000000, 1, 30);
+
+            camera = new THREE.PerspectiveCamera(75, window.innerWidth / window.innerHeight, 0.1, 1000);
+            camera.position.set(0, PLAYER_HEIGHT, 0);
+
+            renderer = new THREE.WebGLRenderer({ antialias: true });
+            renderer.setSize(window.innerWidth, window.innerHeight);
+            renderer.shadowMap.enabled = true;
+            renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+            document.getElementById('canvas-container').appendChild(renderer.domElement);
+
+            createEnvironment();
+            Flashlight.init();
+            CameraSystem.init();
+            AuditoriumDoor.init();
+            Monster.load();
+
+            setupInput();
+
+            window.addEventListener('resize', () => {
+                camera.aspect = window.innerWidth / window.innerHeight;
+                camera.updateProjectionMatrix();
+                renderer.setSize(window.innerWidth, window.innerHeight);
+            });
+
+            requestAnimationFrame(animate);
+        }
+
+        init();
+    </script>
+</body>
+</html>
